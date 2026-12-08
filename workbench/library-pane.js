@@ -67,11 +67,15 @@ export class LibraryPane {
   #rows = [];
   #request = 0;
   #selection = null;
+  #getReferenceId;
+  #onSelectReference;
 
-  constructor(root, library, active, fail) {
+  constructor(root, library, active, fail, reference = {}) {
     this.#library = library;
     this.#active = active;
     this.#fail = fail;
+    this.#getReferenceId = reference.referenceId ?? (() => null);
+    this.#onSelectReference = reference.onSelectReference ?? (() => {});
     this.#query = element("input", { type: "search", placeholder: "Label or manuscript" });
     this.#list = element("div");
     this.#details = element("div");
@@ -82,6 +86,11 @@ export class LibraryPane {
       this.#list,
       this.#details
     );
+  }
+
+  // Re-render the archive rows so the reference radio reflects external clears.
+  syncReferenceSelection() {
+    this.#renderList();
   }
 
   async refresh() {
@@ -101,14 +110,29 @@ export class LibraryPane {
       this.#list.textContent = query ? "No matching recording" : "Finished recordings appear here.";
       return;
     }
+    const referenceCell = row => {
+      const radio = element("input", {
+        type: "radio",
+        name: "reference-archive",
+        "aria-label": "Use " + row.title + " as the comparable release reference"
+      });
+      radio.checked = this.#getReferenceId() === row.id;
+      radio.addEventListener("change", () => {
+        Promise.resolve(this.#onSelectReference(row.id))
+          .then(() => this.#open(row.id))
+          .catch(this.#fail);
+      });
+      return radio;
+    };
     const rows = matches.map(row => [
+      referenceCell(row),
       button(row.title, () => this.#open(row.id).catch(this.#fail)),
       atTime(row.epoch),
       row.operations,
       ms(row.duration),
       row.status
     ]);
-    this.#list.replaceChildren(dataTable(["Recording", "Started", "Edits", "Duration", "Budget"], rows));
+    this.#list.replaceChildren(dataTable(["Reference", "Recording", "Started", "Edits", "Duration", "Budget"], rows));
   }
 
   async #open(id) {
@@ -134,6 +158,19 @@ export class LibraryPane {
     const controls = element("div", { className: "actions" },
       button("Download recording", () => downloadJson(record.id + ".json", record))
     );
+    const isReference = this.#getReferenceId() === id;
+    controls.append(button(
+      isReference ? "Comparable reference selected · clear" : "Use as release reference",
+      () => {
+        Promise.resolve(this.#onSelectReference(isReference ? null : id))
+          .then(() => {
+            this.#renderList();
+            return this.#open(id);
+          })
+          .catch(this.#fail);
+      },
+      { id: "select-reference", "aria-pressed": String(isReference) }
+    ));
     const current = this.#active();
     if (current.run?.state === "sealed" && current.run.id !== id) {
       controls.append(button("Compare to current", () => {

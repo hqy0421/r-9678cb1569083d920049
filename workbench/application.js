@@ -3,14 +3,16 @@ import { readManuscript } from "../editor/manuscript.js";
 import { PreviewFrames } from "../capture/frames.js";
 import { CaptureRecorder } from "../capture/recorder.js";
 import { analyseCapture } from "../attribution/report.js";
-import { evaluateBudget } from "../release/gate.js";
+import { evaluateBudget, combineBudgetDecision } from "../release/gate.js";
 import { issueEdition, editionFilename } from "../release/edition.js";
+import { evaluateRelativeComparison } from "../archive/comparison.js";
 import { CaptureLibrary } from "../archive/library.js";
 import { EditorPane } from "./editor-pane.js";
 import { ManuscriptPreview } from "./preview.js";
 import { EvidencePane } from "./evidence-pane.js";
 import { BudgetPane } from "./budget-pane.js";
 import { LibraryPane } from "./library-pane.js";
+import { ComparisonPane } from "./comparison-pane.js";
 import { button, element, section, optionsFor, announce, labelControl, downloadJson } from "./dom.js";
 
 const manuscripts = [
@@ -39,10 +41,14 @@ export class Workbench {
   #evidence;
   #budget;
   #archive;
+  #comparison;
   #library = new CaptureLibrary();
   #sealed = null;
   #report = null;
   #busy = false;
+  #referenceId = null;
+  #referenceRecord = null;
+  #referenceRequest = 0;
   #sample;
   #label;
   #start;
@@ -77,12 +83,21 @@ export class Workbench {
     const evidence = element("div");
     const budget = element("div");
     const archive = element("div");
+    const comparisonArea = element("div");
     this.#evidence = new EvidencePane(evidence);
     this.#budget = new BudgetPane(budget, () => this.#update(), () => this.#issue(),
       message => this.#fail(new Error(message)));
+    this.#comparison = new ComparisonPane(comparisonArea, {
+      onClear: () => this.#setReference(null)
+    });
     this.#archive = new LibraryPane(archive, this.#library,
       () => ({ run: this.#sealed, document: this.#session.document }),
-      error => this.#fail(error));
+      error => this.#fail(error),
+      {
+        referenceId: () => this.#referenceId,
+        onSelectReference: id => this.#setReference(id)
+      }
+    );
     const capture = section("Capture",
       element("div", { className: "capture-controls" },
         labelControl("Manuscript", this.#sample),
@@ -100,6 +115,7 @@ export class Workbench {
         section("Live proof", this.#proofArea)
       ),
       section("Release budget", budget),
+      section("Comparable release reference", comparisonArea),
       section("Interaction evidence", evidence),
       section("Local archive", archive)
     );
@@ -161,6 +177,41 @@ export class Workbench {
     this.#update();
   }
 
+  async #setReference(id) {
+    const request = ++this.#referenceRequest;
+    if (id === null) {
+      this.#referenceId = null;
+      this.#referenceRecord = null;
+      this.#archive.syncReferenceSelection();
+      this.#update();
+      announce(this.#message, "Comparison reference cleared; the absolute release budget applies");
+      return;
+    }
+    try {
+      const record = await this.#library.get(id);
+      if (request !== this.#referenceRequest) {
+        return;
+      }
+      this.#referenceId = id;
+      this.#referenceRecord = record;
+      this.#archive.syncReferenceSelection();
+      this.#update();
+      announce(this.#message, "Comparing the current recording against archive " + record.summary.title);
+    } catch (error) {
+      if (request === this.#referenceRequest) {
+        this.#archive.syncReferenceSelection();
+        this.#fail(error);
+      }
+    }
+  }
+
+  #currentComparison() {
+    if (!this.#referenceRecord || !this.#sealed) {
+      return null;
+    }
+    return evaluateRelativeComparison(this.#referenceRecord, this.#sealed);
+  }
+
   #edit(command, input) {
     if (this.#busy) {
       return;
@@ -214,7 +265,8 @@ export class Workbench {
     this.#busy = true;
     this.#update();
     try {
-      const edition = await issueEdition(this.#session.document, this.#sealed, this.#budget.policy);
+      const comparison = this.#currentComparison();
+      const edition = await issueEdition(this.#session.document, this.#sealed, this.#budget.policy, { comparison });
       await this.#library.fileEdition(edition);
       downloadJson(editionFilename(edition), edition);
       await this.#archive.refresh();
@@ -242,6 +294,8 @@ export class Workbench {
     this.#status.dataset.state = state;
     this.#editor.setLocked(this.#busy);
     const decision = evaluateBudget(this.#report, this.#budget.policy, this.#session.document);
-    this.#budget.update(decision, this.#report, this.#busy);
+    const comparison = this.#currentComparison();
+    this.#comparison.update({ record: this.#referenceRecord, comparison });
+    this.#budget.update(combineBudgetDecision(decision, comparison), this.#report, this.#busy);
   }
 }

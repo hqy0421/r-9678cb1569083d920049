@@ -47,4 +47,16 @@ caption { text-align: left; padding: .35rem; }
 .measurements { display: grid; grid-template-columns: minmax(11rem, 1fr) 2fr; gap: .3rem .8rem; }
 dt { color: #506159; } dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .inspection { border-left: 3px solid #9eb2a5; padding: .6rem .9rem; margin: .9rem 0; }
+.comparison-hint { color: #4c6060; max-width: 62rem; }
+.comparison-head p { margin-bottom: .35rem; }
+.tier-legend { font-size: .82rem; color: #506159; background: #eef1e5; border: 1px solid #d6dccc; border-radius: 4px; padding: .4rem .6rem; }
+#comparison-decision { margin-top: .8rem; }
+.comparison-reasons { margin: .4rem 0 0; padding-left: 1.2rem; }
+.comparison-reasons li { margin-bottom: .25rem; }
+#comparison-pairs td:nth-child(3) { font-size: .82rem; color: #4c6060; }
+.verdict-bad { color: #973e2b; }
+.verdict-warn { color: #785820; }
+.verdict-ok { color: #23604c; }
+#reference-archive, input[name="reference-archive"] { width: auto; padding: 0; }
+#clear-reference { margin-top: .6rem; }
 @media (max-width: 760px) { .split { grid-template-columns: 1fr; gap: 0; } header { display: block; } .panel { padding: .8rem; } }

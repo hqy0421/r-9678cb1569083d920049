@@ -35,7 +35,24 @@ function inspectOwner(owner, limits, summary) {
   return results;
 }
 
-export function evaluateBudget(report, input, document) {
+export function combineBudgetDecision(decision, comparison) {
+  if (!comparison) {
+    return decision;
+  }
+  const reasons = [...decision.reasons, ...(comparison.reasons ?? [])];
+  const blocked = reasons.some(item => item.status === "block");
+  return {
+    status: blocked ? "block" : reasons.length ? "hold" : "pass",
+    policy: decision.policy,
+    evidence: decision.evidence,
+    revision: decision.revision,
+    reasons,
+    reference: comparison.reference?.id ?? null,
+    comparisonStatus: comparison.status ?? null
+  };
+}
+
+export function evaluateBudget(report, input, document, comparison = null) {
   const policy = readPolicy(input);
   const reasons = [];
   if (!report) {
@@ -68,13 +85,14 @@ export function evaluateBudget(report, input, document) {
     }
   }
   const blocked = reasons.some(item => item.status === "block");
-  return {
+  const decision = {
     status: blocked ? "block" : reasons.length ? "hold" : "pass",
     policy: policy.name,
     evidence: report?.id ?? null,
     revision: document.revision,
     reasons
   };
+  return comparison ? combineBudgetDecision(decision, comparison) : decision;
 }
 
 export function explainReason(item) {
@@ -98,6 +116,35 @@ export function explainReason(item) {
       return "The recording contains no manuscript changes";
     case "no-recording":
       return "Record a manuscript edit to check the release budget";
+    case "relative-different-manuscript":
+      return "The selected archive is from manuscript " + (item.referenceDocumentId ?? "?") +
+        " but the current recording is " + (item.candidateDocumentId ?? "?") +
+        "; a control must use the same draft";
+    case "relative-no-pairs":
+      return "The selected archive has no same-manuscript, same-paragraph, same-command, same-tier sample for this recording";
+    case "relative-no-measurement":
+      return "The current recording has no confirmed timing to compare against the selected archive";
+    case "relative-unmatched":
+      return "Current edit(s) " + (item.ids ?? []).join(", ") +
+        " have no distinct matching archive sample in the same paragraph and tier; repeated edits need separate reference evidence";
+    case "relative-reference-reuse":
+      return "A reference sample was paired more than once";
+    case "relative-missing-run":
+      return "The archive reference or current recording is unavailable";
+    case "relative-regression": {
+      const ratio = item.ratio === null || item.ratio === undefined || !Number.isFinite(item.ratio)
+        ? "unbounded"
+        : item.ratio.toFixed(2) + "x";
+      const limit = item.ratioLimit === null || item.ratioLimit === undefined
+        ? "absolute"
+        : Number(item.ratioLimit).toFixed(2) + "x";
+      const observed = Number.isFinite(item.observed) ? item.observed.toFixed(1) : "unknown";
+      const reference = Number.isFinite(item.reference) ? item.reference.toFixed(1) : "unknown";
+      return "Relative regression on edit #" + item.candidateId + " " + (item.kind ?? "command") +
+        " in block " + (item.target ?? "?") + ": " + observed + " ms vs archive sample #" +
+        item.referenceId + " at " + reference + " ms (" + ratio +
+        "); the " + limit + " comparable limit is exceeded and other pairs cannot offset it";
+    }
     default:
       throw new Error("Unknown budget finding " + item.code);
   }

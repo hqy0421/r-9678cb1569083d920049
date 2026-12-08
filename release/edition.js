@@ -22,13 +22,17 @@ export async function digestText(text) {
   return Array.from(new Uint8Array(digest), octet => octet.toString(16).padStart(2, "0")).join("");
 }
 
-export async function issueEdition(current, sealed, input) {
+export async function issueEdition(current, sealed, input, options = {}) {
   const document = readManuscript(current);
   const policy = readPolicy(input);
   const report = sealed ? analyseCapture(sealed) : null;
   const decision = evaluateBudget(report, policy, document);
   if (decision.status !== "pass") {
     throw new Error(decision.reasons.map(explainReason).join("\n"));
+  }
+  const comparison = options.comparison ?? null;
+  if (comparison && comparison.status !== "pass") {
+    throw new Error(comparison.reasons.map(explainReason).join("\n"));
   }
   revisionTrail(sealed, document);
   const body = plainEdition(document);
@@ -53,6 +57,7 @@ export async function issueEdition(current, sealed, input) {
     approval: {
       policy,
       decision,
+      comparison,
       contentDigest,
       evidenceDigest,
       policyDigest
